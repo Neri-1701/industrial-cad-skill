@@ -2,6 +2,7 @@
 
     python scripts/selftest.py
 """
+import csv
 import itertools
 import json
 import sys
@@ -85,10 +86,30 @@ def sweep():
     return count
 
 
+def check_supports(folder, report):
+    from supports import support
+    with (folder/"parts.csv").open(encoding="utf-8-sig") as stream:
+        rows = {r["tag"]: r for r in csv.DictReader(stream)}
+    assert len(report["step"]) == 29
+    assert [float(rows[k]["length_mm"]) for k in ("P1", "P2", "P3")] == [407, 135.5, 528.5]
+    assert float(rows["S2-U"]["y"]) == 1331.5
+    assert {k for k in rows if rows[k]["family"] == "gasket"} == {"V-G1", "V-G2", "J-G1"}
+    spec = json.loads((folder/"input.json").read_text())["support_library"]["short"]
+    for station, up in [(10, Z), (395, Z), (190, Y)]:
+        try:
+            support({"tag": "S", "station": station, "up": up.toTuple()},
+                    spec, V(), Y, 45, 407, None)
+        except ValueError:
+            continue
+        raise AssertionError("Invalid support accepted")
+
+
 def examples():
     for path in sorted((HERE.parent/"examples").glob("*.json")):
         with tempfile.TemporaryDirectory() as tmp:
             report = build(json.loads(path.read_text(encoding="utf-8")), Path(tmp))
+            if path.name == "piping-supports.json":
+                check_supports(Path(tmp), report)
         if report["clashes"]:
             raise AssertionError(f"{path.name}: unexpected clashes {report['clashes']}")
         print(f"ok  {path.name}: {len(report['step'])} sólidos")

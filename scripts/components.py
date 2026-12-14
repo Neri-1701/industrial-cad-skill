@@ -1,5 +1,6 @@
 """Editable review geometry. All inputs are millimetres."""
 import math
+from supports import support
 import cadquery as cq
 
 V = cq.Vector
@@ -223,6 +224,40 @@ def pipes(data):
     return table
 
 
+def connections(spec, library, directions):
+    """Reserve the full stack on each side of a valve or split joint."""
+    kind = spec["kind"]
+    if kind != "flange_pair" and "mate" not in spec:
+        return faces(spec, directions), None
+    if kind not in ("valve", "flange_pair") or len(directions) != 2 or directions[0].dot(directions[1]) > -0.999999:
+        raise ValueError("Mating flanges require an inline valve or flange_pair")
+    mate = library[spec["mate"]]
+    if mate["kind"] != "flange" or mate.get("blind") or spec["gap"] <= 0:
+        raise ValueError("Expected a weld neck and positive gasket thickness")
+    if kind == "valve" and "flange_od" not in spec:
+        raise ValueError("Valve requires flanged ends")
+    seat = spec["half"] + spec["gap"] if kind == "valve" else spec["gap"]/2
+    return [seat + mate["half"]]*2, mate
+
+
+def add_stack(name, center, ports, spec, mate, add):
+    if ports[0][1:] != ports[1][1:]:
+        raise ValueError(f"{name}: mating pipes must match")
+    gap = spec["gap"]
+    pair = spec["kind"] == "flange_pair"
+    for i, (axis, outer, bore) in enumerate(ports):
+        base = -gap/2 if pair else spec["half"]
+        if not pair or i == 0:
+            radius = spec["gasket_radius"]
+            if not bore < radius <= min(mate["flange_od"], spec.get("flange_od", math.inf))/2:
+                raise ValueError(f"{name}: invalid gasket radius")
+            ring = cylinder(V(), axis, radius, gap).cut(cylinder(V(), axis, bore, gap))
+            add(f"{name}-G{i+1}", "gasket", ring.translate(center+axis*base),
+                f"OD {2*radius:g}, ID {2*bore:g}, t {gap:g}", group=name)
+        flange = fitting(V(), [(axis, outer, bore)], mate)
+        add(f"{name}-F{i+1}", "flange", flange.translate(center+axis*(base+gap)), spec["mate"], group=name)
+
+
 def piping(data, add):
     nodes = data["nodes"]
     library = data["library"]
@@ -246,12 +281,14 @@ def piping(data, add):
         ports[a].append((d,outer,outer-table[pipe]["wall"]))
         ports[b].append((-d,outer,outer-table[pipe]["wall"]))
         runs.append((tag,a,b,pipe,p,q,d,len(ports[a])-1,len(ports[b])-1))
-    arms = {}
+    arms, mates, visible = {}, {}, {}
+    if len({run[0] for run in runs}) != len(runs):
+        raise ValueError("Duplicate run tag")
     for name,node in nodes.items():
         if not ports[name]:
             raise ValueError(f"Node {name} has no runs")
         try:
-            arms[name] = faces(library[node["component"]],[u for u,_,_ in ports[name]])
+            arms[name], mates[name] = connections(library[node["component"]], library, [u for u,_,_ in ports[name]])
         except (ValueError,TypeError,KeyError) as error:
             raise ValueError(f"Node {name}: {error!r}") from None
     for tag,a,b,pipe,p,q,d,ia,ib in runs:
@@ -264,17 +301,29 @@ def piping(data, add):
         outer = table[pipe]["od"]/2
         # Build at the origin and translate: OCCT booleans are more robust near the origin.
         tube = cylinder(V(),d,outer,length).cut(cylinder(V(),d,outer-table[pipe]["wall"],length))
+        visible[tag] = (p+d*start, d, outer, length)
         tube = tube.translate(p+d*start)
         add(tag,"Tubo",tube,f"{a} → {b} · {pipe} · {length:g} mm visibles",pipe=pipe,length=length)
     for name,node in nodes.items():
         spec = library[node["component"]]
-        if spec["kind"]=="interface":
+        if mates[name]:
+            add_stack(name, V(*node["xyz"]), ports[name], spec, mates[name], add)
+        if spec["kind"] in ("interface", "flange_pair"):
             continue
         try:
             shape = fitting(V(),ports[name],spec).translate(V(*node["xyz"]))
         except ValueError as error:
             raise ValueError(f"Node {name}: {error}") from None
-        add(name,spec["kind"],shape,node["component"])
+        add(name,spec["kind"],shape,node["component"], group=name if mates[name] else None)
+
+    support_tags = set(nodes)
+    for item in data.get("supports", []):
+        if item["tag"] in support_tags:
+            raise ValueError(f"Duplicate group {item['tag']}")
+        support_tags.add(item["tag"])
+        if item["run"] not in visible:
+            raise ValueError(f"Support {item['tag']}: expected a visible run")
+        support(item, data["support_library"][item["component"]], *visible[item["run"]], add)
 
 
 def head(radius, depth, lip):

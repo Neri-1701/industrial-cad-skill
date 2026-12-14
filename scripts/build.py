@@ -72,6 +72,9 @@ def build(data, folder):
               "valve":"#ffaa58","Internos":"#feca75","union":"#beaff2","elbow":"#6296bd",
               "tee":"#56dbbd","reducer":"#feca75","flange_joint":"#beaff2","coupling":"#beaff2",
               "plug":"#f2a7c3","flange":"#beaff2"}
+    colors.update(angle="#e5a758", wear_plate="#53cfc2", u_bolt="#ff8276",
+                  nut="#d6dce8", washer="#a8b4ca", end_plate="#e5a758",
+                  gusset="#e5a758", gasket="#eb8496")
     meshes = []
     bom = defaultdict(lambda:dict(count=0,length=0.0,mass=0.0))
     with (folder/"parts.csv").open("w",encoding="utf-8-sig",newline="") as stream:
@@ -89,7 +92,7 @@ def build(data, folder):
             bom[key]["length"] += length or 0
             bom[key]["mass"] += mass
             points,faces = shape.tessellate(.15,.23)
-            meshes.append(dict(tag=tag,kind=kind,color=colors.get(kind,"#56dbbd"),note=note,
+            meshes.append(dict(tag=tag,group=part.get("group"),kind=kind,color=colors.get(kind,"#56dbbd"),note=note,
                                vertices=[[round(x,4) for x in v.toTuple()] for v in points],faces=faces))
     with (folder/"bom.csv").open("w",encoding="utf-8-sig",newline="") as stream:
         writer = csv.writer(stream)
