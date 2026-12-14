@@ -21,7 +21,9 @@ THREADED = {"elbow": {"kind": "elbow", "half": 33, "radius": 16, "band": 12, "ba
             "tee": {"kind": "tee", "half": 33, "radius": 16, "band": 12, "band_radius": 18.3}}
 WELDED = {"elbow": {"kind": "elbow", "bend_radius": 152.4},
           "elbow45": {"kind": "elbow", "bend_radius": 152.4},
-          "tee": {"kind": "tee", "half": 105}}
+          "tee": {"kind": "tee", "half": 105},
+          "flange": {"kind": "flange", "half": 85.9, "flange_od": 254, "flange_thickness": 31.8,
+                     "hub_radius": 73, "bolts": 8, "bolt_diameter": 19, "bolt_circle": 200}}
 
 
 def roundtrip(parts):
@@ -53,6 +55,8 @@ def sweep():
             if "elbow45" in library:
                 cases.append(("elbow45", [a, (b-a).normalized()]))
             cases.append(("tee", [a, -a, b]))
+            if "flange" in library:
+                cases.append(("flange", [a]))
             for name, dirs in cases:
                 spec = library[name]
                 ports = [(d, outer, bore) for d in dirs]
@@ -64,6 +68,19 @@ def sweep():
                 check_ports(tag, shape, center, ports, spec)
                 parts[tag] = dict(shape=shape)
                 count += 1
+    # Equal butt-weld tees, NPS 1/2 to 12 (OD, wall XS, ASME B16.9 centre-to-end).
+    for od, wall, half in [(21.3, 3.73, 25.4), (26.7, 3.91, 28.6), (33.4, 4.55, 38.1), (48.3, 5.08, 57.2),
+                           (60.3, 5.54, 63.5), (88.9, 7.62, 85.9), (114.3, 8.56, 104.8),
+                           (168.3, 10.97, 142.9), (219.1, 12.7, 177.8), (273.1, 15.09, 215.9),
+                           (323.9, 17.48, 254.0)]:
+        r = od/2
+        ports = [(X, r, r-wall), (-X, r, r-wall), (Y, r, r-wall)]
+        spec = {"kind": "tee", "half": half}
+        center = FAR+V(count*400, 0, 0)
+        shape = fitting(V(), ports, spec).translate(center).clean()
+        check_ports(f"T{od}", shape, center, ports, spec)
+        parts[f"F{count}"] = dict(shape=shape)
+        count += 1
     roundtrip(parts)
     return count
 

@@ -76,6 +76,24 @@ def fitting(center, ports, spec):
     d, _, bore = ports[0]
     if any(radius<=b for _,_,b in ports) or min(arms)<=0:
         raise ValueError("Invalid fitting dimensions")
+    if kind=="flange":
+        # Loose weld-neck flange: the node is the gasket face, the hub points to the pipe.
+        if len(ports)!=1:
+            raise ValueError("Flange needs exactly one port")
+        thick = spec["flange_thickness"]
+        if arms[0]<=thick:
+            raise ValueError("Flange half must exceed its thickness")
+        body = cylinder(center,d,spec["flange_od"]/2,thick).fuse(
+            cone(center+d*thick,d,spec.get("hub_radius",radius*1.25),radius,arms[0]-thick))
+        if spec.get("bolts"):
+            stud = spec["bolt_diameter"]
+            plane = cq.Plane(origin=center, normal=d)
+            for i in range(spec["bolts"]):
+                angle = 2*math.pi*(i+.5)/spec["bolts"]
+                offset = (plane.xDir*math.cos(angle)+plane.yDir*math.sin(angle))*spec["bolt_circle"]/2
+                # Studs stop at the gasket face: the mating part (valve, nozzle) is not drilled.
+                body = body.fuse(cylinder(center+offset,d,stud/2,thick+stud))
+        return body if spec.get("blind") else body.cut(cylinder(center-d,d,bore,arms[0]+2))
     if kind=="plug":
         if len(ports)!=1:
             raise ValueError("Plug needs exactly one port")
@@ -122,11 +140,11 @@ def fitting(center, ports, spec):
             raise ValueError("Tee branch half must exceed the run radius")
         # Fixed local frame: run on X, branch on +Z. Equal-radius cylinders meet in a
         # degenerate curve that breaks after STEP exchange, so near the junction the branch
-        # is 1 % slimmer and recovers its full size at `s`, outside the run body; the port
+        # is 4 % slimmer and recovers its full size at `s`, outside the run body; the port
         # face keeps the pipe dimensions.
         s = (run_radius+harm)/2
         def neck(r_full, r_main):
-            r_join = min(r_full, r_main*0.99)
+            r_join = min(r_full, r_main*0.96)
             if r_join>=r_full:
                 return cylinder(V(),Z,r_full,harm)
             return cylinder(V(),Z,r_join,s).fuse(cylinder(Z*s,Z,r_full,harm-s))
@@ -209,6 +227,7 @@ def piping(data, add):
     nodes = data["nodes"]
     library = data["library"]
     table = pipes(data)
+    tolerance = data.get("fit_tolerance",0.01)  # mm; drawings round face-to-face chains.
     ports = {name:[] for name in nodes}
     runs = []
     for run in data["runs"]:
@@ -238,10 +257,10 @@ def piping(data, add):
     for tag,a,b,pipe,p,q,d,ia,ib in runs:
         start,end = arms[a][ia],arms[b][ib]
         length = (q-p).Length-start-end
-        if length<-0.01:
+        if length<-tolerance:
             raise ValueError(f"Run {tag}: fittings overlap by {-length:.1f} mm")
-        if length<=0.01:
-            continue  # Fittings made up face to face, no pipe between them.
+        if length<=tolerance:
+            continue  # Fittings made up face to face (within fit_tolerance), no pipe between them.
         outer = table[pipe]["od"]/2
         # Build at the origin and translate: OCCT booleans are more robust near the origin.
         tube = cylinder(V(),d,outer,length).cut(cylinder(V(),d,outer-table[pipe]["wall"],length))

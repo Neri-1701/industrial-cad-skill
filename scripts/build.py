@@ -71,7 +71,7 @@ def build(data, folder):
     colors = {"Cuerpo":"#84abc8","Cabezal":"#6296bd","Silleta":"#beaff2","Tubo":"#84cdf0",
               "valve":"#ffaa58","Internos":"#feca75","union":"#beaff2","elbow":"#6296bd",
               "tee":"#56dbbd","reducer":"#feca75","flange_joint":"#beaff2","coupling":"#beaff2",
-              "plug":"#f2a7c3"}
+              "plug":"#f2a7c3","flange":"#beaff2"}
     meshes = []
     bom = defaultdict(lambda:dict(count=0,length=0.0,mass=0.0))
     with (folder/"parts.csv").open("w",encoding="utf-8-sig",newline="") as stream:
