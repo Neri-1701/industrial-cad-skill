@@ -240,22 +240,88 @@ def connections(spec, library, directions):
     return [seat + mate["half"]]*2, mate
 
 
+def joint_hardware(pattern, axis, gasket_radius, rim, hub, gap, backs):
+    """Return a centred stud pattern and its solid tools in the joint frame."""
+    count = pattern["count"]
+    circle = pattern["circle"] / 2
+    diameter = pattern["diameter"]
+    hole = pattern["hole"] / 2
+    length = pattern["length"]
+    flats = pattern["nut_flats"]
+    height = pattern["nut_height"]
+    nut_radius = flats / math.sqrt(3)
+    half_stack = gap / 2
+    protrusion = (length - gap - sum(backs) - 2*height) / 2
+    if (type(count) is not int or count < 2 or height <= 0 or protrusion <= 0
+            or not 0 < diameter/2 < hole < flats/2
+            or circle-hole <= gasket_radius or circle+hole >= rim
+            or circle-nut_radius <= hub or circle+nut_radius > rim
+            or circle*math.sin(math.pi/count) <= nut_radius):
+        raise ValueError("Bolt pattern, nut clearance or stud length does not fit the flange stack")
+    frame = cq.Plane(origin=V(), normal=axis)
+    angle_offset = math.radians(pattern.get("clocking", 0))
+    inner, outer = backs
+    for i in range(count):
+        angle = 2*math.pi*(i+.5)/count + angle_offset
+        offset = (frame.xDir*math.cos(angle) + frame.yDir*math.sin(angle))*circle
+        cutter = cylinder(offset-axis*(inner+half_stack+0.01), axis, hole,
+                          inner+gap+outer+0.02)
+        start = offset-axis*(inner+half_stack+height+protrusion)
+        stud = cylinder(start, axis, diameter/2, length)
+        nuts = []
+        for direction, back in ((-axis, inner), (axis, outer)):
+            seat = offset+direction*(half_stack+back)
+            nuts.append(hexagon(seat, direction, flats, height).cut(
+                cylinder(seat, direction, diameter/2, height)))
+        yield cutter, stud, nuts
+
+
 def add_stack(name, center, ports, spec, mate, add):
     if ports[0][1:] != ports[1][1:]:
         raise ValueError(f"{name}: mating pipes must match")
     gap = spec["gap"]
     pair = spec["kind"] == "flange_pair"
+    radius = spec["gasket_radius"]
+    rim = min(mate["flange_od"], spec.get("flange_od", math.inf))/2
+    pattern = spec.get("studs")
+    if pattern and mate.get("bolts"):
+        raise ValueError(f"{name}: mating flange includes legacy studs")
+    pair_holes, valve_holes = [], []
     for i, (axis, outer, bore) in enumerate(ports):
         base = -gap/2 if pair else spec["half"]
+        joint_origin = axis*(base+gap/2)
+        joint_tag = f"{name}-J{i+1}"
+        if not bore < radius <= rim:
+            raise ValueError(f"{name}: invalid gasket radius")
+        holes = []
         if not pair or i == 0:
-            radius = spec["gasket_radius"]
-            if not bore < radius <= min(mate["flange_od"], spec.get("flange_od", math.inf))/2:
-                raise ValueError(f"{name}: invalid gasket radius")
             ring = cylinder(V(), axis, radius, gap).cut(cylinder(V(), axis, bore, gap))
             add(f"{name}-G{i+1}", "gasket", ring.translate(center+axis*base),
                 f"OD {2*radius:g}, ID {2*bore:g}, t {gap:g}", group=name)
-        flange = fitting(V(), [(axis, outer, bore)], mate)
-        add(f"{name}-F{i+1}", "flange", flange.translate(center+axis*(base+gap)), spec["mate"], group=name)
+            if pattern:
+                hub = max(mate.get("hub_radius", outer*1.25), outer)
+                backs = (mate["flange_thickness"] if pair else spec["flange_thickness"],
+                         mate["flange_thickness"])
+                for j, (cutter, stud, nuts) in enumerate(
+                        joint_hardware(pattern, axis, radius, rim, hub, gap, backs), 1):
+                    holes.append(cutter.translate(joint_origin))
+                    diameter, length = pattern["diameter"], pattern["length"]
+                    add(f"{joint_tag}-S{j}", "stud", stud.translate(center+joint_origin),
+                        f"D{diameter:g} x {length:g}", group=name, length=length)
+                    for k, nut in enumerate(nuts, 1):
+                        add(f"{joint_tag}-S{j}-N{k}", "nut", nut.translate(center+joint_origin),
+                            f"D{diameter:g}, AF{pattern['nut_flats']:g} x {pattern['nut_height']:g}",
+                            group=name)
+                if pair:
+                    pair_holes = holes
+                else:
+                    valve_holes.extend(holes)
+        flange = fitting(V(), [(axis, outer, bore)], mate).translate(axis*(base+gap))
+        flange_holes = pair_holes if pair else holes
+        if flange_holes:
+            flange = flange.cut(*flange_holes)
+        add(f"{name}-F{i+1}", "flange", flange.translate(center), spec["mate"], group=name)
+    return valve_holes
 
 
 def piping(data, add):
@@ -306,12 +372,15 @@ def piping(data, add):
         add(tag,"Tubo",tube,f"{a} → {b} · {pipe} · {length:g} mm visibles",pipe=pipe,length=length)
     for name,node in nodes.items():
         spec = library[node["component"]]
-        if mates[name]:
-            add_stack(name, V(*node["xyz"]), ports[name], spec, mates[name], add)
+        center = V(*node["xyz"])
+        holes = add_stack(name, center, ports[name], spec, mates[name], add) if mates[name] else []
         if spec["kind"] in ("interface", "flange_pair"):
             continue
         try:
-            shape = fitting(V(),ports[name],spec).translate(V(*node["xyz"]))
+            shape = fitting(V(),ports[name],spec)
+            if holes:
+                shape = shape.cut(*holes)
+            shape = shape.translate(center)
         except ValueError as error:
             raise ValueError(f"Node {name}: {error}") from None
         add(name,spec["kind"],shape,node["component"], group=name if mates[name] else None)

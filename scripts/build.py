@@ -74,7 +74,7 @@ def build(data, folder):
               "plug":"#f2a7c3","flange":"#beaff2"}
     colors.update(angle="#e5a758", wear_plate="#53cfc2", u_bolt="#ff8276",
                   nut="#d6dce8", washer="#a8b4ca", end_plate="#e5a758",
-                  gusset="#e5a758", gasket="#eb8496")
+                  gusset="#e5a758", gasket="#eb8496", stud="#b5c3d9")
     meshes = []
     bom = defaultdict(lambda:dict(count=0,length=0.0,mass=0.0))
     with (folder/"parts.csv").open("w",encoding="utf-8-sig",newline="") as stream:

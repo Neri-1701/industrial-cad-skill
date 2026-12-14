@@ -57,3 +57,11 @@ a weld-neck flange in the library and supply `gap` (one gasket thickness) and
 reserves these lengths automatically. Do not also place separate necks on those ports.
 Select a group in the viewer to inspect its parts. Compare separate gasket and flange
 counts against the drawing. Existing mates at model boundaries are not inferred.
+
+Add optional `studs` to a `flange_pair` or a valve with `mate`. Specify
+`count`, pitch-circle diameter (`circle`), stud `diameter` and `length`,
+clearance-hole diameter (`hole`), `nut_flats` and `nut_height`. Optional
+`clocking` in degrees rotates the pattern from its default half-pitch offset.
+The same pattern drills both mating faces. Each stud and both nuts are separate
+solids. Threads and chamfers are omitted. Check the parts list and vendor mating
+dimensions. For boundaries with existing flanges, do not infer incomplete joints.

@@ -141,7 +141,7 @@ function draw(){
   if(el("labels").checked){
     if(selected)label(selected.tag,selected.center,selected.color,65,-45);
     else{
-      const group=groupId?parts.filter(p=>p.group===groupId):parts.filter(p=>mode==="internos"?p.kind==="Internos":!["Internos","Cuerpo","Cabezal","Tubo"].includes(p.kind));
+      const group=groupId?parts.filter(p=>p.group===groupId&&!["nut","stud","washer"].includes(p.kind)):parts.filter(p=>mode==="internos"?p.kind==="Internos":!["Internos","Cuerpo","Cabezal","Tubo"].includes(p.kind));
       for(const [index,part] of group.slice(0,8).entries()){
         label(part.tag,part.center,part.color,25,index%2?38:-38);
       }

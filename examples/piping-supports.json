@@ -5,10 +5,14 @@
   "library": {
     "end": {"kind": "interface"},
     "neck": {"kind": "flange", "half": 70, "flange_od": 190, "flange_thickness": 20},
-    "joint": {"kind": "flange_pair", "mate": "neck", "gap": 3, "gasket_radius": 63},
+    "joint": {"kind": "flange_pair", "mate": "neck", "gap": 3, "gasket_radius": 63,
+              "studs": {"count": 4, "circle": 154, "diameter": 12, "hole": 15,
+                        "length": 68, "nut_flats": 17, "nut_height": 9}},
     "ball": {"kind": "valve", "half": 120, "stem": [0,0,1], "height": 180,
              "lever": 220, "body_radius": 75, "flange_od": 190, "flange_thickness": 20,
-             "mate": "neck", "gap": 3, "gasket_radius": 63}
+             "mate": "neck", "gap": 3, "gasket_radius": 63,
+              "studs": {"count": 4, "circle": 154, "diameter": 12, "hole": 15,
+                        "length": 68, "nut_flats": 17, "nut_height": 9}}
   },
   "nodes": {
     "A": {"xyz": [0,0,0], "component": "end"},
