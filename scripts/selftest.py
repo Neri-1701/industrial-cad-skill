@@ -14,7 +14,7 @@ import cadquery as cq
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from build import build, validate  # noqa: E402
-from components import V, X, Y, Z, faces, fitting  # noqa: E402
+from components import V, X, Y, Z, bolt_offsets, bolt_pattern, faces, fitting  # noqa: E402
 
 AXES = [X, -X, Y, -Y, Z, -Z]
 FAR = V(-12345.6, 9876.5, 4321.0)  # Far from the origin, where OCCT booleans are touchy.
@@ -86,6 +86,22 @@ def sweep():
     return count
 
 
+def check_drilling():
+    spec = {"kind": "flange", "half": 70, "flange_od": 190, "flange_thickness": 20}
+    for fields in ({}, {"holes": {"count": 4, "circle": 148, "hole": 14, "clocking": 15}}):
+        for blind in (False, True):
+            for axis in (X, -Y, Z):
+                config = dict(spec, blind=blind, **fields)
+                solid = fitting(V(), [(axis, 45, 40)], config)
+                offsets = list(bolt_offsets(bolt_pattern(config, 56.25, 95), axis, 56.25, 95))
+                assert len(offsets) == fields.get("holes", {}).get("count", 8)
+                assert solid.isValid() and len(solid.Solids()) == 1
+                for offset in offsets:
+                    for depth in (.01, 10, 19.99):
+                        assert not solid.isInside(offset+axis*depth)
+                assert solid.isInside(axis*10) == blind
+
+
 def check_supports(folder, report):
     from supports import support
     with (folder/"parts.csv").open(encoding="utf-8-sig") as stream:
@@ -119,5 +135,6 @@ def examples():
 
 
 if __name__ == "__main__":
+    check_drilling()
     examples()
     print(f"ok  barrido de orientaciones: {sweep()} accesorios con viaje redondo STEP")

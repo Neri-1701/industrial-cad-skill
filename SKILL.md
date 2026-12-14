@@ -65,3 +65,13 @@ clearance-hole diameter (`hole`), `nut_flats` and `nut_height`. Optional
 The same pattern drills both mating faces. Each stud and both nuts are separate
 solids. Threads and chamfers are omitted. Check the parts list and vendor mating
 dimensions. For boundaries with existing flanges, do not infer incomplete joints.
+
+Flanges always have open through-holes. Set `holes` with `count`, `circle`
+(pitch-circle diameter in mm), `hole` (clearance diameter in mm) and optional
+`clocking` (degrees). Use vendor dimensions when available. If the input
+omits the pattern, the engine generates an illustrative pattern sized to
+the available flange face. Legacy `bolts`, `bolt_circle` and `bolt_diameter`
+describe holes, using 1.125 times the old bolt diameter as clearance diameter.
+Use `studs` on a paired connection to model separate fasteners and override
+its shared pattern. A valve with a mate inherits the shared pattern for its
+end faces. Blind flanges keep their central closure.
