@@ -1,0 +1,237 @@
+{
+  "type": "piping",
+  "units": "mm",
+  "source": "Ejemplo sintético · C · cabezal soldable con reducción",
+  "assumptions": [
+    "Dimensiones ficticias de recorrido. Accesorios con envolventes típicas ASME B16.9 / B16.5, sin biseles ni roscas.",
+    "Junta bridada y válvula con bridas 4 in clase 300 ilustrativas; espárragos sin tuercas."
+  ],
+  "pipes": {
+    "6in": {
+      "od": 168.3,
+      "wall": 10.97
+    },
+    "4in": {
+      "od": 114.3,
+      "wall": 8.56
+    }
+  },
+  "library": {
+    "open": {
+      "kind": "interface",
+      "half": 0
+    },
+    "lr90_6": {
+      "kind": "elbow",
+      "bend_radius": 228.6
+    },
+    "lr90_4": {
+      "kind": "elbow",
+      "bend_radius": 152.4
+    },
+    "lr45_4": {
+      "kind": "elbow",
+      "bend_radius": 152.4
+    },
+    "tee_6x4": {
+      "kind": "tee",
+      "half": 143,
+      "branch_half": 137
+    },
+    "red_6x4": {
+      "kind": "reducer",
+      "length": 140
+    },
+    "fj_4": {
+      "kind": "flange_joint",
+      "half": 87.5,
+      "flange_od": 254,
+      "flange_thickness": 32,
+      "hub_radius": 73,
+      "gap": 3,
+      "bolts": 8,
+      "bolt_diameter": 19,
+      "bolt_circle": 200
+    },
+    "gate_4": {
+      "kind": "valve",
+      "half": 152.5,
+      "body_radius": 105,
+      "flange_od": 254,
+      "flange_thickness": 32,
+      "height": 320,
+      "handwheel": 300,
+      "stem": [
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  "nodes": {
+    "A": {
+      "xyz": [
+        0,
+        0,
+        -1000
+      ],
+      "component": "open"
+    },
+    "B": {
+      "xyz": [
+        0,
+        0,
+        0
+      ],
+      "component": "lr90_6"
+    },
+    "C": {
+      "xyz": [
+        1500,
+        0,
+        0
+      ],
+      "component": "tee_6x4"
+    },
+    "D": {
+      "xyz": [
+        2400,
+        0,
+        0
+      ],
+      "component": "red_6x4"
+    },
+    "E": {
+      "xyz": [
+        3200,
+        0,
+        0
+      ],
+      "component": "lr90_4"
+    },
+    "F": {
+      "xyz": [
+        3200,
+        0,
+        800
+      ],
+      "component": "lr45_4"
+    },
+    "G": {
+      "xyz": [
+        3800,
+        0,
+        1400
+      ],
+      "component": "lr45_4"
+    },
+    "H": {
+      "xyz": [
+        4600,
+        0,
+        1400
+      ],
+      "component": "fj_4"
+    },
+    "J": {
+      "xyz": [
+        5300,
+        0,
+        1400
+      ],
+      "component": "gate_4"
+    },
+    "K": {
+      "xyz": [
+        6200,
+        0,
+        1400
+      ],
+      "component": "open"
+    },
+    "L": {
+      "xyz": [
+        1500,
+        900,
+        0
+      ],
+      "component": "lr90_4"
+    },
+    "M": {
+      "xyz": [
+        1500,
+        900,
+        -700
+      ],
+      "component": "open"
+    }
+  },
+  "runs": [
+    [
+      "P1",
+      "A",
+      "B",
+      "6in"
+    ],
+    [
+      "P2",
+      "B",
+      "C",
+      "6in"
+    ],
+    [
+      "P3",
+      "C",
+      "D",
+      "6in"
+    ],
+    [
+      "P4",
+      "D",
+      "E",
+      "4in"
+    ],
+    [
+      "P5",
+      "E",
+      "F",
+      "4in"
+    ],
+    [
+      "P6",
+      "F",
+      "G",
+      "4in"
+    ],
+    [
+      "P7",
+      "G",
+      "H",
+      "4in"
+    ],
+    [
+      "P8",
+      "H",
+      "J",
+      "4in"
+    ],
+    [
+      "P9",
+      "J",
+      "K",
+      "4in"
+    ],
+    [
+      "P10",
+      "C",
+      "L",
+      "4in"
+    ],
+    [
+      "P11",
+      "L",
+      "M",
+      "4in"
+    ]
+  ]
+}

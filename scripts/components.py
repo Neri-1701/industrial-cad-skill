@@ -4,10 +4,15 @@ import cadquery as cq
 
 V = cq.Vector
 X, Y, Z = V(1,0,0), V(0,1,0), V(0,0,1)
+INLINE = ("union","valve","coupling","reducer","flange_joint")
 
 
 def cylinder(point, axis, radius, length):
     return cq.Solid.makeCylinder(radius, length, point, axis)
+
+
+def cone(point, axis, r1, r2, length):
+    return cq.Solid.makeCone(r1, r2, length, point, axis)
 
 
 def hexagon(p, axis, flats, length):
@@ -15,41 +20,152 @@ def hexagon(p, axis, flats, length):
     return cq.Workplane(plane).polygon(6, flats/math.cos(math.pi/6)).extrude(length).val()
 
 
-def fitting(center, directions, spec, bore):
+def deflection(a, b):
+    """Deflection of a bend whose ports point along a and b (0 = straight)."""
+    return math.pi-math.acos(max(-1.0,min(1.0,a.dot(b))))
+
+
+def faces(spec, directions):
+    """Centre-to-face distance for every port, in the order of directions."""
     kind = spec["kind"]
-    arm = spec["half"]
-    radius = spec["radius"]
-    d = directions[0]
-    if radius <= bore or arm <= 0:
+    if kind=="interface":
+        return [spec.get("half",0)]*len(directions)
+    if kind=="elbow" and "bend_radius" in spec:
+        return [spec["bend_radius"]*math.tan(deflection(*directions)/2)]*2
+    if kind=="reducer":
+        return [spec["length"]/2]*2
+    if kind=="tee" and len(directions)==3:
+        branch = tee_branch(directions)
+        return [spec.get("branch_half",spec["half"]) if d is branch else spec["half"] for d in directions]
+    return [spec["half"]]*len(directions)
+
+
+def tee_branch(directions):
+    for u in directions:
+        if all(abs(u.dot(v))<1e-6 for v in directions if v is not u):
+            return u
+    raise ValueError("Expected a straight run and an orthogonal branch")
+
+
+def bend(center, a, b, outer, bore, radius):
+    """Butt-weld elbow swept on its bend radius, between the two tangent points."""
+    delta = deflection(a,b)
+    if not 1e-3<delta<math.pi-1e-3:
+        raise ValueError("Bend angle must be between 0 and 180 degrees")
+    t = radius*math.tan(delta/2)
+    canon = (cq.Workplane("XZ").center(radius,0).circle(outer).circle(bore)
+             .revolve(math.degrees(delta),(-radius,0,0),(-radius,1,0)).val())
+    # Canonical frame: start face at (R,0,0), sweep towards +Y about the Z axis.
+    end = V(radius*math.cos(delta),radius*math.sin(delta),0)
+    if min((f.Center()-end).Length for f in canon.Faces())>1e-3:
+        canon = canon.mirror("XZ")
+    ydir = -a
+    zdir = -(a.cross(b)).normalized()
+    xdir = ydir.cross(zdir)
+    origin = center-(xdir*radius+ydir*t)
+    return canon.moved(cq.Plane(origin=origin, xDir=xdir, normal=zdir).location)
+
+
+def fitting(center, ports, spec):
+    """ports: list of (direction, outer_radius, bore_radius) pointing out of the node."""
+    kind = spec["kind"]
+    directions = [d for d,_,_ in ports]
+    arms = faces(spec, directions)
+    outer = max(r for _,r,_ in ports)
+    radius = spec.get("radius", outer)
+    d, _, bore = ports[0]
+    if any(radius<=b for _,_,b in ports) or min(arms)<=0:
         raise ValueError("Invalid fitting dimensions")
-    if kind in ("elbow", "tee"):
-        if len(directions) != (2 if kind == "elbow" else 3):
-            raise ValueError("Wrong branch count")
-        dots = sorted(round(a.dot(b), 6) for i,a in enumerate(directions) for b in directions[:i])
-        if dots != ([0] if kind=="elbow" else [-1,0,0]):
-            raise ValueError("Expected orthogonal branches")
-        if kind=="tee":
-            branch = next(u for u in directions if all(u.dot(v)>-0.99 for v in directions))
-            run = next(u for u in directions if abs(u.dot(branch))<0.1)
-            body = cylinder(center-run*arm,run,radius,2*arm).fuse(cylinder(center,branch,radius,arm))
-            hole = cylinder(center-run*arm,run,bore,2*arm).fuse(cylinder(center,branch,bore,arm))
-            for u in directions:
-                body = body.fuse(cylinder(center+u*(arm-spec["band"]),u,spec["band_radius"],spec["band"]))
-            return body.cut(hole)
-        # Make the rounded corner in a consistent local frame.
-        axis = next(d.cross(e).normalized() for e in directions if abs(d.dot(e))<0.1)
-        plane = cq.Plane(origin=center, xDir=d, normal=axis)
-        body = cq.Solid.makeSphere(radius, angleDegrees1=-90)
-        hole = cq.Solid.makeSphere(bore, angleDegrees1=-90)
-        for direction in directions:
-            u = V(direction.dot(d), direction.dot(plane.yDir), 0)
-            body = body.fuse(cylinder(V(),u,radius,arm),
-                             cylinder(u*(arm-spec["band"]),u,spec["band_radius"],spec["band"]))
-            hole = hole.fuse(cylinder(V(),u,bore,arm+1))
-        return body.cut(hole).moved(plane.location)
-    if len(directions)!=2 or directions[1].dot(d)>-0.999999:
-        raise ValueError("Inline fitting needs two opposed ports")
+    if kind=="plug":
+        if len(ports)!=1:
+            raise ValueError("Plug needs exactly one port")
+        body = cylinder(center-d*arms[0], d, radius, 2*arms[0])
+        return body.fuse(hexagon(center-d*arms[0], -d, spec["flats"], spec["head"]))
+    if kind=="elbow":
+        if len(ports)!=2 or directions[0].dot(directions[1])<-0.999999:
+            raise ValueError("Elbow needs two non-opposed ports")
+        if "bend_radius" in spec:
+            if ports[0][1:]!=ports[1][1:]:
+                raise ValueError("Butt-weld elbow joins two equal pipes")
+            return bend(center, directions[0], directions[1], radius, bore, spec["bend_radius"])
+        # Built in a fixed local frame (first port = +X, bend plane = XY, sphere poles on Z)
+        # and then placed, so the result does not depend on the global orientation.
+        a, b = directions
+        frame = cq.Plane(origin=center, xDir=a, normal=a.cross(b).normalized())
+        cos = a.dot(b)
+        local = [X, V(cos, math.sqrt(max(0.0,1-cos*cos)), 0)]
+        body = cq.Solid.makeSphere(radius, V(), Z, angleDegrees1=-90)
+        hole = cq.Solid.makeSphere(bore, V(), Z, angleDegrees1=-90)
+        for u,(_,_,b_),arm in zip(local,ports,arms):
+            body = body.fuse(cylinder(V(),u,radius,arm))
+            if "band" in spec:
+                body = body.fuse(cylinder(u*(arm-spec["band"]),u,spec["band_radius"],spec["band"]))
+            hole = hole.fuse(cylinder(V(),u,b_,arm+1))
+        return body.cut(hole).moved(frame.location)
+    if kind=="tee":
+        if len(ports)!=3:
+            raise ValueError("Tee needs three ports")
+        branch = tee_branch(directions)
+        run = next(u for u in directions if u is not branch)
+        if not any(abs(u.dot(run)+1)<1e-6 for u in directions):
+            raise ValueError("Tee run ports must be opposed")
+        info = {id(u):(r,b) for u,r,b in ports}
+        r_run, b_run = info[id(run)]
+        r_branch, b_branch = info[id(branch)]
+        run_radius = spec.get("radius", r_run)
+        branch_radius = spec.get("branch_radius", spec.get("radius", r_branch))
+        arm = spec["half"]
+        harm = arms[directions.index(branch)]
+        if branch_radius>run_radius+1e-6:
+            raise ValueError("Tee branch cannot exceed the run")
+        if harm<=run_radius:
+            raise ValueError("Tee branch half must exceed the run radius")
+        # Fixed local frame: run on X, branch on +Z. Equal-radius cylinders meet in a
+        # degenerate curve that breaks after STEP exchange, so near the junction the branch
+        # is 1 % slimmer and recovers its full size at `s`, outside the run body; the port
+        # face keeps the pipe dimensions.
+        s = (run_radius+harm)/2
+        def neck(r_full, r_main):
+            r_join = min(r_full, r_main*0.99)
+            if r_join>=r_full:
+                return cylinder(V(),Z,r_full,harm)
+            return cylinder(V(),Z,r_join,s).fuse(cylinder(Z*s,Z,r_full,harm-s))
+        body = cylinder(-X*arm,X,run_radius,2*arm).fuse(neck(branch_radius,run_radius))
+        hole = cylinder(-X*arm,X,b_run,2*arm).fuse(neck(b_branch,b_run))
+        if "band" in spec:
+            for u,a in ((X,arm),(-X,arm),(Z,harm)):
+                body = body.fuse(cylinder(u*(a-spec["band"]),u,spec["band_radius"],spec["band"]))
+        return body.cut(hole).moved(cq.Plane(origin=center, xDir=run, normal=branch).location)
+    if len(ports)!=2 or directions[1].dot(d)>-0.999999:
+        raise ValueError(f"{kind} needs two opposed ports")
+    arm = arms[0]
     base = center-d*arm
+    if kind=="reducer":
+        (_,r1,b1),(_,r2,b2) = ports
+        if abs(r1-r2)<1e-6:
+            raise ValueError("Reducer joins two different pipes")
+        start = center+d*arm
+        return cone(start,-d,r1,r2,2*arm).cut(cone(start,-d,b1,b2,2*arm))
+    if ports[0][1:]!=ports[1][1:]:
+        raise ValueError(f"{kind} joins two equal pipes; use a reducer")
+    if kind=="flange_joint":
+        gap = spec.get("gap",3)
+        thick = spec["flange_thickness"]
+        hub = spec.get("hub_radius",radius*1.25)
+        if arm<=gap/2+thick:
+            raise ValueError("Flange length must exceed gap and thickness")
+        body = cylinder(center-d*(gap/2),d,spec.get("gasket_radius",hub),gap)
+        for u in (d,-d):
+            body = body.fuse(cylinder(center+u*(gap/2),u,spec["flange_od"]/2,thick),
+                             cone(center+u*(gap/2+thick),u,hub,radius,arm-gap/2-thick))
+        if spec.get("bolts"):
+            span = gap+2*thick+2*spec["bolt_diameter"]
+            for i in range(spec["bolts"]):
+                angle = 2*math.pi*(i+.5)/spec["bolts"]
+                plane = cq.Plane(origin=center, normal=d)
+                offset = (plane.xDir*math.cos(angle)+plane.yDir*math.sin(angle))*spec["bolt_circle"]/2
+                body = body.fuse(cylinder(center+offset-d*(span/2),d,spec["bolt_diameter"]/2,span))
+        return body.cut(cylinder(base,d,bore,2*arm))
     body = cylinder(base,d,radius,2*arm)
     if kind=="union":
         width = spec["nut_length"]
@@ -61,41 +177,85 @@ def fitting(center, directions, spec, bore):
         hub = cylinder(center-d*(arm*.55),d,spec["body_radius"],arm*1.1)
         height = spec["height"]
         shaft = cylinder(center,stem,radius*.35,height)
-        plane = cq.Plane(origin=center+stem*height, xDir=d, normal=stem)
-        length = spec["lever"]
-        lever = cq.Workplane(plane).center(length*.35,0).box(length,radius*.8,radius*.4).val()
-        body = body.fuse(hub,shaft,lever)
-    else:
+        body = body.fuse(hub,shaft)
+        if "flange_od" in spec:
+            t = spec["flange_thickness"]
+            for u in (d,-d):
+                body = body.fuse(cylinder(center+u*(arm-t),u,spec["flange_od"]/2,t))
+        if "handwheel" in spec:
+            wheel = spec["handwheel"]
+            body = body.fuse(cylinder(center+stem*height,stem,wheel/2,max(wheel*.06,4)))
+        else:
+            plane = cq.Plane(origin=center+stem*height, xDir=d, normal=stem)
+            length = spec["lever"]
+            body = body.fuse(cq.Workplane(plane).center(length*.35,0).box(length,radius*.8,radius*.4).val())
+    elif kind!="coupling":
         raise ValueError(kind)
     return body.cut(cylinder(base,d,bore,2*arm))
+
+
+def pipes(data):
+    """Pipe families by name. A request without 'pipes' keeps one default pipe."""
+    table = dict(data.get("pipes",{}))
+    if "od" in data:
+        table.setdefault("default",{"od":data["od"],"wall":data["wall"]})
+    for name,p in table.items():
+        if not 0<p["wall"]<p["od"]/2:
+            raise ValueError(f"Invalid pipe wall {name}")
+    return table
 
 
 def piping(data, add):
     nodes = data["nodes"]
     library = data["library"]
+    table = pipes(data)
     ports = {name:[] for name in nodes}
-    outer = data["od"]/2
-    bore = outer-data["wall"]
-    if not 0 < bore < outer:
-        raise ValueError("Invalid pipe wall")
-    for tag,a,b in data["runs"]:
+    runs = []
+    for run in data["runs"]:
+        if isinstance(run,dict):
+            tag,a,b,pipe = run["tag"],run["from"],run["to"],run.get("pipe","default")
+        else:
+            tag,a,b = run[:3]
+            pipe = run[3] if len(run)>3 else "default"
+        if a not in nodes or b not in nodes or pipe not in table:
+            raise ValueError(f"Run {tag}: unknown node or pipe")
         p,q = (V(*nodes[key]["xyz"]) for key in (a,b))
+        if (q-p).Length<=0:
+            raise ValueError(f"Run {tag}: zero length")
         d = (q-p).normalized()
-        ports[a].append(d)
-        ports[b].append(-d)
-        start,end = (library[nodes[key]["component"]]["half"] for key in (a,b))
+        outer = table[pipe]["od"]/2
+        ports[a].append((d,outer,outer-table[pipe]["wall"]))
+        ports[b].append((-d,outer,outer-table[pipe]["wall"]))
+        runs.append((tag,a,b,pipe,p,q,d,len(ports[a])-1,len(ports[b])-1))
+    arms = {}
+    for name,node in nodes.items():
+        if not ports[name]:
+            raise ValueError(f"Node {name} has no runs")
+        try:
+            arms[name] = faces(library[node["component"]],[u for u,_,_ in ports[name]])
+        except (ValueError,TypeError,KeyError) as error:
+            raise ValueError(f"Node {name}: {error!r}") from None
+    for tag,a,b,pipe,p,q,d,ia,ib in runs:
+        start,end = arms[a][ia],arms[b][ib]
         length = (q-p).Length-start-end
-        if length<=0:
-            raise ValueError(tag)
-        base = p+d*start
-        tube = cylinder(base,d,outer,length).cut(cylinder(base,d,bore,length))
-        add(tag,"Tubo",tube,f"{a} → {b} · {length:g} mm visibles")
+        if length<-0.01:
+            raise ValueError(f"Run {tag}: fittings overlap by {-length:.1f} mm")
+        if length<=0.01:
+            continue  # Fittings made up face to face, no pipe between them.
+        outer = table[pipe]["od"]/2
+        # Build at the origin and translate: OCCT booleans are more robust near the origin.
+        tube = cylinder(V(),d,outer,length).cut(cylinder(V(),d,outer-table[pipe]["wall"],length))
+        tube = tube.translate(p+d*start)
+        add(tag,"Tubo",tube,f"{a} → {b} · {pipe} · {length:g} mm visibles",pipe=pipe,length=length)
     for name,node in nodes.items():
         spec = library[node["component"]]
         if spec["kind"]=="interface":
             continue
-        center = V(*node["xyz"])
-        add(name,spec["kind"],fitting(center,ports[name],spec,bore),node["component"])
+        try:
+            shape = fitting(V(),ports[name],spec).translate(V(*node["xyz"]))
+        except ValueError as error:
+            raise ValueError(f"Node {name}: {error}") from None
+        add(name,spec["kind"],shape,node["component"])
 
 
 def head(radius, depth, lip):
