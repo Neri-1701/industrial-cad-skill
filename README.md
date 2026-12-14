@@ -1,16 +1,18 @@
 # Industrial CAD
 
-Skill en español para convertir planos en una revisión 3D. El asistente interpreta el plano y prepara JSON. CadQuery genera geometría local, reimporta STEP y crea un visor HTML autónomo.
+[Español](README.es.md) | [Apache 2.0](LICENSE)
 
-## Empezar con Claude, Gemini o ChatGPT
+An agent skill for converting technical drawings into 3D review models. The assistant interprets the drawing and prepares JSON. CadQuery generates geometry locally, reimports STEP, and creates a standalone HTML viewer.
 
-Adjunta INSTRUCCIONES.md junto al PDF autorizado o usa el paquete completo en un entorno con acceso a archivos y Python. Si tu agente reconoce SKILL.md, apunta a la carpeta industrial-cad. En un chat que solo admite texto, pega las instrucciones y el JSON de ejemplo de la familia elegida.
+## Get started with Claude, Gemini, or ChatGPT
 
-> Usa industrial-cad con este PDF. Revisa todas las hojas y crea el modelo preliminar en mm. Entrega el JSON, las cotas, STEP, HTML y validación. Señala medidas típicas y pendientes. Si careces de CadQuery, devuélveme el JSON listo para ejecutar.
+Attach [INSTRUCTIONS.md](INSTRUCTIONS.md) along with the authorized PDF, or use the full package in an environment with file access and Python. If your agent recognizes `SKILL.md`, point it to the industrial-cad skill directory. In a text-only chat, paste the instructions and the JSON example for the selected component family. The agent should respond in your language unless you request otherwise.
 
-## Probar localmente
+> Use industrial-cad with this PDF. Review every sheet and create a preliminary model in mm. Deliver the JSON, dimensional evidence, STEP, HTML, and validation report. Identify typical and pending dimensions. If CadQuery is unavailable, return the JSON ready to run.
 
-Desde la raíz del paquete en macOS o Linux con Python 3.12
+## Run locally
+
+From the package root on macOS or Linux with Python 3.12:
 
 ```sh
 python3.12 -m venv .venv
@@ -21,8 +23,12 @@ python3.12 -m venv .venv
 .venv/bin/python scripts/selftest.py
 ```
 
-Abre index.html de cada salida. Arrastra para girar y selecciona una pieza para aislarla. Cada carpeta incluye model.step, parts.csv, bom.csv, input.json y validation.json. Usa un destino nuevo por revisión. Para cambiar una familia compartida edita library en la entrada y regenera.
+Open `index.html` in each output folder. Drag to rotate and select a component to isolate it. Each folder includes `model.step`, `parts.csv`, `bom.csv`, `input.json`, and `validation.json`. Use a new output directory for each revision. To change a shared component family, edit `library` in the input and regenerate.
 
-Los ejemplos son ficticios. Se validan sólidos, centros y volúmenes con tolerancias de intercambio de 0.01 mm y 0.001 % relativo, y se listan las interferencias entre piezas. selftest.py construye los ejemplos y recorre codos y tees roscados y soldables en todas las orientaciones con viaje redondo STEP. El motor deja pendientes fabricación, biseles, roscas y cálculo mecánico. Las reducciones excéntricas, olets, codos de radio corto distinto al declarado, boquillas axiales e interiores complejos requieren ampliar las plantillas.
+The examples are synthetic. The engine validates solids, centers, and volumes using STEP exchange tolerances of 0.01 mm and 0.001% relative volume error, and lists clashes between components. `selftest.py` builds the examples and sweeps threaded and welded elbows and tees through all tested orientations with a STEP round trip. Manufacturing details, bevels, threads, and mechanical calculations remain out of scope. Eccentric reducers, olets, short-radius elbows other than the specified radius, axial nozzles, and complex internals require additional templates.
 
-Mantén las entradas privadas fuera del repositorio. El visor contiene geometría y texto del modelo. Comparte cada resultado solo con destinatarios autorizados.
+Keep private inputs out of the repository. The viewer contains model geometry and text. Share each result only with authorized recipients. Geometric validation is not engineering approval.
+
+## License
+
+[Apache License 2.0](LICENSE).
