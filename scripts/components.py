@@ -1,5 +1,6 @@
 """Editable review geometry. All inputs are millimetres."""
 import math
+from supports import support
 import cadquery as cq
 
 V = cq.Vector
@@ -66,7 +67,36 @@ def bend(center, a, b, outer, bore, radius):
     return canon.moved(cq.Plane(origin=origin, xDir=xdir, normal=zdir).location)
 
 
-def fitting(center, ports, spec):
+def bolt_pattern(spec, inner, rim):
+    """Use an explicit pattern when available, otherwise fit a review pattern."""
+    if "holes" in spec:
+        return spec["holes"]
+    if spec.get("bolts"):
+        return dict(count=spec["bolts"], circle=spec["bolt_circle"],
+                    hole=1.125*spec["bolt_diameter"])
+    return dict(count=8 if rim >= 90 else 4, circle=inner+rim, hole=(rim-inner)/2)
+
+
+def bolt_offsets(pattern, axis, inner, rim):
+    count = pattern["count"]
+    circle, hole = pattern["circle"]/2, pattern["hole"]/2
+    if (type(count) is not int or count < 2 or not 0 < hole
+            or circle-hole <= inner or circle+hole >= rim
+            or circle*math.sin(math.pi/count) <= hole):
+        raise ValueError("Bolt holes do not fit the flange face")
+    frame = cq.Plane(origin=V(), normal=axis)
+    clocking = math.radians(pattern.get("clocking", 0))
+    for i in range(count):
+        angle = 2*math.pi*(i+.5)/count + clocking
+        yield (frame.xDir*math.cos(angle) + frame.yDir*math.sin(angle))*circle
+
+
+def flange_holes(pattern, face, axis, depth, inner, rim):
+    return [cylinder(face+offset-axis*0.01, axis, pattern["hole"]/2, depth+0.02)
+            for offset in bolt_offsets(pattern, axis, inner, rim)]
+
+
+def fitting(center, ports, spec, drill=True):
     """ports: list of (direction, outer_radius, bore_radius) pointing out of the node."""
     kind = spec["kind"]
     directions = [d for d,_,_ in ports]
@@ -85,14 +115,9 @@ def fitting(center, ports, spec):
             raise ValueError("Flange half must exceed its thickness")
         body = cylinder(center,d,spec["flange_od"]/2,thick).fuse(
             cone(center+d*thick,d,spec.get("hub_radius",radius*1.25),radius,arms[0]-thick))
-        if spec.get("bolts"):
-            stud = spec["bolt_diameter"]
-            plane = cq.Plane(origin=center, normal=d)
-            for i in range(spec["bolts"]):
-                angle = 2*math.pi*(i+.5)/spec["bolts"]
-                offset = (plane.xDir*math.cos(angle)+plane.yDir*math.sin(angle))*spec["bolt_circle"]/2
-                # Studs stop at the gasket face: the mating part (valve, nozzle) is not drilled.
-                body = body.fuse(cylinder(center+offset,d,stud/2,thick+stud))
+        if drill:
+            inner, rim = max(radius, spec.get("hub_radius",radius*1.25)), spec["flange_od"]/2
+            body = body.cut(*flange_holes(bolt_pattern(spec, inner, rim), center, d, thick, inner, rim))
         return body if spec.get("blind") else body.cut(cylinder(center-d,d,bore,arms[0]+2))
     if kind=="plug":
         if len(ports)!=1:
@@ -176,13 +201,9 @@ def fitting(center, ports, spec):
         for u in (d,-d):
             body = body.fuse(cylinder(center+u*(gap/2),u,spec["flange_od"]/2,thick),
                              cone(center+u*(gap/2+thick),u,hub,radius,arm-gap/2-thick))
-        if spec.get("bolts"):
-            span = gap+2*thick+2*spec["bolt_diameter"]
-            for i in range(spec["bolts"]):
-                angle = 2*math.pi*(i+.5)/spec["bolts"]
-                plane = cq.Plane(origin=center, normal=d)
-                offset = (plane.xDir*math.cos(angle)+plane.yDir*math.sin(angle))*spec["bolt_circle"]/2
-                body = body.fuse(cylinder(center+offset-d*(span/2),d,spec["bolt_diameter"]/2,span))
+        inner, rim = max(radius, hub, spec.get("gasket_radius",hub)), spec["flange_od"]/2
+        body = body.cut(*flange_holes(bolt_pattern(spec, inner, rim), center-d*gap/2-d*thick,
+                                     d, gap+2*thick, inner, rim))
         return body.cut(cylinder(base,d,bore,2*arm))
     body = cylinder(base,d,radius,2*arm)
     if kind=="union":
@@ -200,6 +221,11 @@ def fitting(center, ports, spec):
             t = spec["flange_thickness"]
             for u in (d,-d):
                 body = body.fuse(cylinder(center+u*(arm-t),u,spec["flange_od"]/2,t))
+            if drill:
+                pattern = bolt_pattern(spec, radius, spec["flange_od"]/2)
+                tool = flange_holes(pattern, V(), d, t, radius, spec["flange_od"]/2)
+                for u in (d,-d):
+                    body = body.cut(*(hole.translate(center+u*(arm-t/2)-d*t/2) for hole in tool))
         if "handwheel" in spec:
             wheel = spec["handwheel"]
             body = body.fuse(cylinder(center+stem*height,stem,wheel/2,max(wheel*.06,4)))
@@ -221,6 +247,106 @@ def pipes(data):
         if not 0<p["wall"]<p["od"]/2:
             raise ValueError(f"Invalid pipe wall {name}")
     return table
+
+
+def connections(spec, library, directions):
+    """Reserve the full stack on each side of a valve or split joint."""
+    kind = spec["kind"]
+    if kind != "flange_pair" and "mate" not in spec:
+        return faces(spec, directions), None
+    if kind not in ("valve", "flange_pair") or len(directions) != 2 or directions[0].dot(directions[1]) > -0.999999:
+        raise ValueError("Mating flanges require an inline valve or flange_pair")
+    mate = library[spec["mate"]]
+    if mate["kind"] != "flange" or mate.get("blind") or spec["gap"] <= 0:
+        raise ValueError("Expected a weld neck and positive gasket thickness")
+    if kind == "valve" and "flange_od" not in spec:
+        raise ValueError("Valve requires flanged ends")
+    seat = spec["half"] + spec["gap"] if kind == "valve" else spec["gap"]/2
+    return [seat + mate["half"]]*2, mate
+
+
+def joint_hardware(pattern, axis, gasket_radius, rim, hub, gap, backs):
+    """Return a centred stud pattern and its solid tools in the joint frame."""
+    count = pattern["count"]
+    circle = pattern["circle"] / 2
+    diameter = pattern["diameter"]
+    hole = pattern["hole"] / 2
+    length = pattern["length"]
+    flats = pattern["nut_flats"]
+    height = pattern["nut_height"]
+    nut_radius = flats / math.sqrt(3)
+    half_stack = gap / 2
+    protrusion = (length - gap - sum(backs) - 2*height) / 2
+    if (type(count) is not int or count < 2 or height <= 0 or protrusion <= 0
+            or not 0 < diameter/2 < hole < flats/2
+            or circle-hole <= gasket_radius or circle+hole >= rim
+            or circle-nut_radius <= hub or circle+nut_radius > rim
+            or circle*math.sin(math.pi/count) <= nut_radius):
+        raise ValueError("Bolt pattern, nut clearance or stud length does not fit the flange stack")
+    inner, outer = backs
+    for offset in bolt_offsets(pattern, axis, max(hub, gasket_radius), rim):
+        cutter = cylinder(offset-axis*(inner+half_stack+0.01), axis, hole,
+                          inner+gap+outer+0.02)
+        start = offset-axis*(inner+half_stack+height+protrusion)
+        stud = cylinder(start, axis, diameter/2, length)
+        nuts = []
+        for direction, back in ((-axis, inner), (axis, outer)):
+            seat = offset+direction*(half_stack+back)
+            nuts.append(hexagon(seat, direction, flats, height).cut(
+                cylinder(seat, direction, diameter/2, height)))
+        yield cutter, stud, nuts
+
+
+def add_stack(name, center, ports, spec, mate, add):
+    if ports[0][1:] != ports[1][1:]:
+        raise ValueError(f"{name}: mating pipes must match")
+    gap = spec["gap"]
+    pair = spec["kind"] == "flange_pair"
+    radius = spec["gasket_radius"]
+    rim = min(mate["flange_od"], spec.get("flange_od", math.inf))/2
+    pattern = spec.get("studs")
+
+    pair_holes, valve_holes = [], []
+    for i, (axis, outer, bore) in enumerate(ports):
+        base = -gap/2 if pair else spec["half"]
+        joint_origin = axis*(base+gap/2)
+        joint_tag = f"{name}-J{i+1}"
+        if not bore < radius <= rim:
+            raise ValueError(f"{name}: invalid gasket radius")
+        holes = []
+        if not pair or i == 0:
+            ring = cylinder(V(), axis, radius, gap).cut(cylinder(V(), axis, bore, gap))
+            add(f"{name}-G{i+1}", "gasket", ring.translate(center+axis*base),
+                f"OD {2*radius:g}, ID {2*bore:g}, t {gap:g}", group=name)
+            hub = max(mate.get("hub_radius", outer*1.25), outer)
+            backs = (mate["flange_thickness"] if pair else spec["flange_thickness"],
+                     mate["flange_thickness"])
+            if pattern:
+                for j, (cutter, stud, nuts) in enumerate(
+                        joint_hardware(pattern, axis, radius, rim, hub, gap, backs), 1):
+                    holes.append(cutter.translate(joint_origin))
+                    diameter, length = pattern["diameter"], pattern["length"]
+                    add(f"{joint_tag}-S{j}", "stud", stud.translate(center+joint_origin),
+                        f"D{diameter:g} x {length:g}", group=name, length=length)
+                    for k, nut in enumerate(nuts, 1):
+                        add(f"{joint_tag}-S{j}-N{k}", "nut", nut.translate(center+joint_origin),
+                            f"D{diameter:g}, AF{pattern['nut_flats']:g} x {pattern['nut_height']:g}",
+                            group=name)
+            else:
+                inner = max(hub, radius)
+                shared = bolt_pattern(mate, inner, rim)
+                holes = flange_holes(shared, axis*(base-backs[0]), axis,
+                                     sum(backs)+gap, inner, rim)
+            if pair:
+                pair_holes = holes
+            else:
+                valve_holes.extend(holes)
+        flange = fitting(V(), [(axis, outer, bore)], mate, drill=False).translate(axis*(base+gap))
+        flange_holes = pair_holes if pair else holes
+        if flange_holes:
+            flange = flange.cut(*flange_holes)
+        add(f"{name}-F{i+1}", "flange", flange.translate(center), spec["mate"], group=name)
+    return valve_holes
 
 
 def piping(data, add):
@@ -246,12 +372,14 @@ def piping(data, add):
         ports[a].append((d,outer,outer-table[pipe]["wall"]))
         ports[b].append((-d,outer,outer-table[pipe]["wall"]))
         runs.append((tag,a,b,pipe,p,q,d,len(ports[a])-1,len(ports[b])-1))
-    arms = {}
+    arms, mates, visible = {}, {}, {}
+    if len({run[0] for run in runs}) != len(runs):
+        raise ValueError("Duplicate run tag")
     for name,node in nodes.items():
         if not ports[name]:
             raise ValueError(f"Node {name} has no runs")
         try:
-            arms[name] = faces(library[node["component"]],[u for u,_,_ in ports[name]])
+            arms[name], mates[name] = connections(library[node["component"]], library, [u for u,_,_ in ports[name]])
         except (ValueError,TypeError,KeyError) as error:
             raise ValueError(f"Node {name}: {error!r}") from None
     for tag,a,b,pipe,p,q,d,ia,ib in runs:
@@ -264,17 +392,32 @@ def piping(data, add):
         outer = table[pipe]["od"]/2
         # Build at the origin and translate: OCCT booleans are more robust near the origin.
         tube = cylinder(V(),d,outer,length).cut(cylinder(V(),d,outer-table[pipe]["wall"],length))
+        visible[tag] = (p+d*start, d, outer, length)
         tube = tube.translate(p+d*start)
         add(tag,"Tubo",tube,f"{a} → {b} · {pipe} · {length:g} mm visibles",pipe=pipe,length=length)
     for name,node in nodes.items():
         spec = library[node["component"]]
-        if spec["kind"]=="interface":
+        center = V(*node["xyz"])
+        holes = add_stack(name, center, ports[name], spec, mates[name], add) if mates[name] else []
+        if spec["kind"] in ("interface", "flange_pair"):
             continue
         try:
-            shape = fitting(V(),ports[name],spec).translate(V(*node["xyz"]))
+            shape = fitting(V(),ports[name],spec, drill=not holes)
+            if holes:
+                shape = shape.cut(*holes)
+            shape = shape.translate(center)
         except ValueError as error:
             raise ValueError(f"Node {name}: {error}") from None
-        add(name,spec["kind"],shape,node["component"])
+        add(name,spec["kind"],shape,node["component"], group=name if mates[name] else None)
+
+    support_tags = set(nodes)
+    for item in data.get("supports", []):
+        if item["tag"] in support_tags:
+            raise ValueError(f"Duplicate group {item['tag']}")
+        support_tags.add(item["tag"])
+        if item["run"] not in visible:
+            raise ValueError(f"Support {item['tag']}: expected a visible run")
+        support(item, data["support_library"][item["component"]], *visible[item["run"]], add)
 
 
 def head(radius, depth, lip):
@@ -310,7 +453,10 @@ def vessel(data, add):
         body = neck.cut(inner).fuse(disk).cut(cylinder(p,d,r-spec["wall"],h+1))
         if nozzle.get("blind"):
             body = body.fuse(cylinder(p+d*h,d,spec["flange_od"]/2,t))
-        add(nozzle["tag"],"Boquilla",body,nozzle["component"])
+        rim = spec["flange_od"]/2
+        pattern = bolt_pattern(spec, r, rim)
+        holes = flange_holes(pattern, p+d*(h-t), d, 2*t if nozzle.get("blind") else t, r, rim)
+        add(nozzle["tag"],"Boquilla",body.cut(*holes),nozzle["component"])
     add("Shell","Cuerpo",shell,f"DI {radius*2:g} mm")
     for tag,x,width,height in data.get("saddles",[]):
         block = cq.Solid.makeBox(width,1.5*radius,height-radius*.55,V(x-width/2,-.75*radius,-height))

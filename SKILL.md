@@ -36,3 +36,42 @@ python scripts/build.py entrada.json --out revision-01
 If the engine is unavailable, deliver the JSON input and the evidence table with the command to run locally. If only these instructions are available, create a JSON document with `type`, `units`, `source`, `assumptions`, and the documented dimensions. State that comparison against the full example and execution of the engine are still pending.
 
 Review `validation.json`: solids, centers, and volumes after reimport, and `clashes`, the list of component pairs overlapping by more than `clash_tolerance` mm3 (1 by default; `clash_check: false` skips the check). Compare `bom.csv`, which groups components, pipe lengths by family, and estimated mass using `density` (steel by default), against the material list. `parts.csv` adds pipe, length, center, volume, and mass for each component. After modifying the engine, run `python scripts/selftest.py`. Cross-check the components against the list and the front, plan, and detail views against the PDF. Test the controls and visually inspect the HTML when a browser is available. Report what was executed, outstanding clashes, uncertain coordinates, and required changes. If an approved reference sheet is available, compare orientation, shape, and correction time. Deliver the generated directory together with `cotas.csv` and any code changes. Geometric review does not replace engineering approval.
+
+## Supported runs and flanged assemblies
+
+See `examples/piping-supports.json`. Read the support details separately from the line routing.
+Use `supports` to place a tagged instance of a `support_library` entry on a named run.
+Measure `station` from the first visible pipe face toward the second, after subtracting
+fittings. Use `up` perpendicular to the run (default +Z). Local X follows the run,
+Y is up cross X. The angle spans Y, centred at signed `offset` from the pipe.
+An optional square `end_plate` goes on the offset side (+Y at zero).
+An optional square `gusset` projects from the web on +X. Both use the angle thickness.
+Each wear plate spans `wear_angle` degrees. Clamp pitch follows OD plus twice the wear
+wall plus rod diameter. Specify holes, nuts, washers and tail explicitly. Check the
+matched pipe size, attachment direction, clearances and steelwork against the drawing.
+Threads, coatings, welds, structure and structural capacity are outside this model.
+
+Use `flange_pair` at a gasket centre, or set `mate` on a flanged valve. Reference
+a weld-neck flange in the library and supply `gap` (one gasket thickness) and
+`gasket_radius`. Valve `half` excludes gaskets and mating necks. Each joint or valve
+reserves these lengths automatically. Do not also place separate necks on those ports.
+Select a group in the viewer to inspect its parts. Compare separate gasket and flange
+counts against the drawing. Existing mates at model boundaries are not inferred.
+
+Add optional `studs` to a `flange_pair` or a valve with `mate`. Specify
+`count`, pitch-circle diameter (`circle`), stud `diameter` and `length`,
+clearance-hole diameter (`hole`), `nut_flats` and `nut_height`. Optional
+`clocking` in degrees rotates the pattern from its default half-pitch offset.
+The same pattern drills both mating faces. Each stud and both nuts are separate
+solids. Threads and chamfers are omitted. Check the parts list and vendor mating
+dimensions. For boundaries with existing flanges, do not infer incomplete joints.
+
+Flanges always have open through-holes. Set `holes` with `count`, `circle`
+(pitch-circle diameter in mm), `hole` (clearance diameter in mm) and optional
+`clocking` (degrees). Use vendor dimensions when available. If the input
+omits the pattern, the engine generates an illustrative pattern sized to
+the available flange face. Legacy `bolts`, `bolt_circle` and `bolt_diameter`
+describe holes, using 1.125 times the old bolt diameter as clearance diameter.
+Use `studs` on a paired connection to model separate fasteners and override
+its shared pattern. A valve with a mate inherits the shared pattern for its
+end faces. Blind flanges keep their central closure.

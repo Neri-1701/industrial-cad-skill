@@ -1,0 +1,42 @@
+{
+  "type": "piping", "units": "mm", "source": "Synthetic support demo",
+  "assumptions": ["Illustrative dimensions only"],
+  "od": 90, "wall": 5,
+  "library": {
+    "end": {"kind": "interface"},
+    "neck": {"kind": "flange", "half": 70, "flange_od": 190, "flange_thickness": 20},
+    "joint": {"kind": "flange_pair", "mate": "neck", "gap": 3, "gasket_radius": 63,
+              "studs": {"count": 4, "circle": 154, "diameter": 12, "hole": 15,
+                        "length": 68, "nut_flats": 17, "nut_height": 9}},
+    "ball": {"kind": "valve", "half": 120, "stem": [0,0,1], "height": 180,
+             "lever": 220, "body_radius": 75, "flange_od": 190, "flange_thickness": 20,
+             "mate": "neck", "gap": 3, "gasket_radius": 63,
+              "studs": {"count": 4, "circle": 154, "diameter": 12, "hole": 15,
+                        "length": 68, "nut_flats": 17, "nut_height": 9}}
+  },
+  "nodes": {
+    "A": {"xyz": [0,0,0], "component": "end"},
+    "V": {"xyz": [0,600,0], "component": "ball"},
+    "J": {"xyz": [0,1000,0], "component": "joint"},
+    "B": {"xyz": [0,1600,0], "component": "end"}
+  },
+  "runs": [["P1","A","V"],["P2","V","J"],["P3","J","B"]],
+  "support_library": {
+    "short": {
+      "leg": 80, "thickness": 8, "span": 220, "gusset": 35,
+      "wear_length": 140, "wear_wall": 5, "wear_angle": 110,
+      "rod_diameter": 10, "hole_diameter": 12, "washer_od": 22,
+      "washer_thickness": 2, "nut_flats": 17, "nut_height": 9, "tail": 6
+    },
+    "long": {
+      "leg": 80, "thickness": 8, "span": 480, "offset": -130, "end_plate": 120,
+      "wear_length": 140, "wear_wall": 5, "wear_angle": 110,
+      "rod_diameter": 10, "hole_diameter": 12, "washer_od": 22,
+      "washer_thickness": 2, "nut_flats": 17, "nut_height": 9, "tail": 6
+    }
+  },
+  "supports": [
+    {"tag": "S1", "component": "short", "run": "P1", "station": 190},
+    {"tag": "S2", "component": "long", "run": "P3", "station": 260}
+  ]
+}
