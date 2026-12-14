@@ -1,0 +1,71 @@
+{
+  "type": "vessel",
+  "units": "mm",
+  "source": "Ejemplo sintético · B · equipo de demostración",
+  "assumptions": [
+    "Bridas y silletas ilustrativas, sin barrenos."
+  ],
+  "id": 1600,
+  "wall": 16,
+  "length": 4800,
+  "lip": 40,
+  "library": {
+    "small": {
+      "od": 160,
+      "wall": 8,
+      "flange_od": 275,
+      "flange_thickness": 25
+    },
+    "large": {
+      "od": 430,
+      "wall": 12,
+      "flange_od": 610,
+      "flange_thickness": 40
+    }
+  },
+  "nozzles": [
+    {
+      "tag": "Feed",
+      "component": "small",
+      "x": 1030,
+      "angle": 0,
+      "projection": 1120
+    },
+    {
+      "tag": "Access",
+      "component": "large",
+      "x": 2450,
+      "angle": 90,
+      "projection": 1020,
+      "blind": true
+    },
+    {
+      "tag": "Vent",
+      "component": "small",
+      "x": 4300,
+      "angle": 0,
+      "projection": 1030
+    }
+  ],
+  "saddles": [
+    [
+      "Fixed",
+      780,
+      240,
+      1250
+    ],
+    [
+      "Slide",
+      3900,
+      240,
+      1250
+    ]
+  ],
+  "plates": [
+    [
+      "Baffle",
+      1770,
+      15
+    ]
+  ]
+}

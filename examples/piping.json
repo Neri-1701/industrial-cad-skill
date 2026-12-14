@@ -1,0 +1,140 @@
+{
+  "type": "piping",
+  "units": "mm",
+  "source": "Ejemplo sintético · A · recorrido de demostración",
+  "assumptions": [
+    "Dimensiones ficticias. Perfiles ilustrativos, sin roscas."
+  ],
+  "od": 42,
+  "wall": 4,
+  "library": {
+    "open": {
+      "kind": "interface",
+      "half": 0
+    },
+    "bend": {
+      "kind": "elbow",
+      "half": 55,
+      "radius": 26,
+      "band": 16,
+      "band_radius": 32
+    },
+    "branch": {
+      "kind": "tee",
+      "half": 55,
+      "radius": 26,
+      "band": 16,
+      "band_radius": 32
+    },
+    "nut": {
+      "kind": "union",
+      "half": 37,
+      "radius": 26,
+      "nut_length": 32,
+      "flats": 62
+    },
+    "ball": {
+      "kind": "valve",
+      "half": 62,
+      "radius": 29,
+      "body_radius": 41,
+      "height": 73,
+      "lever": 167,
+      "stem": [
+        0,
+        -1,
+        0
+      ]
+    }
+  },
+  "nodes": {
+    "A": {
+      "xyz": [
+        0,
+        0,
+        0
+      ],
+      "component": "open"
+    },
+    "B": {
+      "xyz": [
+        0,
+        0,
+        425
+      ],
+      "component": "bend"
+    },
+    "C": {
+      "xyz": [
+        375,
+        0,
+        425
+      ],
+      "component": "nut"
+    },
+    "D": {
+      "xyz": [
+        830,
+        0,
+        425
+      ],
+      "component": "branch"
+    },
+    "E": {
+      "xyz": [
+        1200,
+        0,
+        425
+      ],
+      "component": "ball"
+    },
+    "F": {
+      "xyz": [
+        1610,
+        0,
+        425
+      ],
+      "component": "open"
+    },
+    "G": {
+      "xyz": [
+        830,
+        0,
+        -300
+      ],
+      "component": "open"
+    }
+  },
+  "runs": [
+    [
+      "P1",
+      "A",
+      "B"
+    ],
+    [
+      "P2",
+      "B",
+      "C"
+    ],
+    [
+      "P3",
+      "C",
+      "D"
+    ],
+    [
+      "P4",
+      "D",
+      "E"
+    ],
+    [
+      "P5",
+      "E",
+      "F"
+    ],
+    [
+      "P6",
+      "D",
+      "G"
+    ]
+  ]
+}

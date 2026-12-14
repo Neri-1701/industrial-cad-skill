@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisión CAD</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e8f1f9;font:14px system-ui;background:#0b1722;display:flex;flex-direction:column;height:100dvh}
+header,footer,nav{display:flex;gap:12px;align-items:center;padding:12px 20px;flex-wrap:wrap}
+header{border-bottom:1px solid #304352}h1{font-size:19px;margin:0}small,footer{color:#afc4d2;font-size:12px}
+strong{margin-left:auto;color:#ffc07c;font-size:12px}nav{gap:6px}
+button,select{cursor:pointer;background:#162a38;border:1px solid #365063;border-radius:7px;padding:8px 11px;color:inherit;font:inherit}
+button:hover,button:focus,select:focus{border-color:#77d8ce}select{max-width:100%}
+main{flex:1;position:relative;min-height:160px;background:radial-gradient(ellipse,#1a3243,#0b1722)}
+canvas{position:absolute;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#detail{padding:10px 20px;color:#93e9db;background:#122633}footer{padding:9px 20px}a{color:#b6ddee}
+@media(max-width:680px){nav,header,footer{padding:7px;gap:5px}button,select{font-size:12px;padding:6px}small{display:none}strong{margin:0}footer{font-size:11px}}
+</style>
+<header><h1>Revisión CAD</h1><small>Modelo paramétrico · mm</small><strong>Preliminar · Solo revisión visual</strong></header>
+<nav><button id="reset">Conjunto</button><button id="front">Frente</button><button id="top">Planta</button>
+<button id="inside">Internos</button><button id="minus" aria-label="Alejar">−</button><button id="plus" aria-label="Acercar">+</button>
+<select aria-label="Enfocar pieza" id="pick"><option value="">Enfocar una pieza…</option></select>
+<label><input type="checkbox" id="labels" checked> Etiquetas</label></nav>
+<main><canvas></canvas></main><div id="detail"></div>
+<footer>Arrastra para girar · Mayús + arrastre para desplazar · Rueda para acercar · Pulsa una etiqueta para ver el detalle.
+<a href="model.step" download>STEP</a><a href="parts.csv" download>Piezas</a>
+<span id="status"></span></footer>
+<script>
+const parts=__MESH__;
+const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
+const el=id=>document.getElementById(id);
+const pick=el("pick");
+const bounds = [0,1,2].map(i=>{
+  let low=Infinity,high=-Infinity;
+  for(const p of parts)for(const vertex of p.vertices){
+    low=Math.min(low,vertex[i]);high=Math.max(high,vertex[i]);
+  }
+  return (low+high)/2;
+});
+el("inside").hidden=!parts.some(p=>p.kind==="Internos");
+el("status").textContent=__STATUS__;
+for(const part of parts){
+  pick.add(new Option(part.tag+" · "+part.kind,part.tag));
+  part.rgb=part.color.match(/\w\w/g).map(hex=>parseInt(hex,16));
+  const axes=[0,1,2].map(i=>part.vertices.map(p=>p[i]));
+  part.center=axes.map(a=>(a.reduce((m,x)=>Math.min(m,x),Infinity)+a.reduce((m,x)=>Math.max(m,x),-Infinity))/2);
+  part.size=Math.max(...axes.map(a=>a.reduce((m,x)=>Math.max(m,x),-Infinity)-a.reduce((m,x)=>Math.min(m,x),Infinity)));
+}
+let mode;
+let yaw,pitch,center,scale,panX,panY,width,height,selected,targets=[],frame;
+function project([x,y,z]){
+  x-=center[0];y-=center[1];z-=center[2];
+  const across=x*Math.cos(yaw)+y*Math.sin(yaw);
+  const near=x*Math.sin(yaw)-y*Math.cos(yaw);
+  return [width/2+panX+scale*across,height/2+panY+scale*(near*Math.sin(pitch)-z*Math.cos(pitch)),near*Math.cos(pitch)+z*Math.sin(pitch)];
+}
+function fit(tag="",angle=.44,elevation=.27){
+  selected=parts.find(p=>p.tag===tag);
+  pick.value=tag;
+  mode=selected?(selected.kind==="Registro"?"Registro":"pieza"):"general";
+  yaw=angle;pitch=elevation;panX=panY=0;
+  center=selected?selected.center:bounds;
+  scale=1;
+  const points=(selected?[selected]:parts).flatMap(p=>p.vertices.map(project));
+  const dx=points.reduce((m,v)=>Math.max(m,Math.abs(v[0]-width/2)),1);
+  const dy=points.reduce((m,v)=>Math.max(m,Math.abs(v[1]-height/2)),1);
+  scale=Math.min(width*.41/dx,height*.39/dy,width/170,height/170);
+  el("detail").textContent=selected?selected.tag+" · "+selected.kind+"　/　"+selected.note:parts.length+" componentes · "+el("status").textContent;
+  requestDraw();
+}
+function requestDraw(){
+  if(!frame) frame=requestAnimationFrame(draw);
+}
+function label(tag,point,color,dx,dy){
+  const [x,y]=project(point);
+  if(x<0||x>width||y<0||y>height)return;
+  const w=ctx.measureText(tag).width+18;
+  const u=Math.max(w/2+4,Math.min(width-w/2-4,x+dx)),v=Math.max(15,Math.min(height-15,y+dy));
+  ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+  ctx.fillStyle="#0a1824";ctx.fillRect(u-w/2,v-11,w,22);ctx.strokeRect(u-w/2,v-11,w,22);
+  ctx.fillStyle=color;ctx.fillText(tag,u,v+4);
+  targets.push({x:u,y:v,w,tag});
+}
+function draw(){
+  frame=null;
+  ctx.clearRect(0,0,width,height);
+  const pixels=ctx.createImageData(canvas.width,canvas.height);
+  const depth=new Float32Array(canvas.width*canvas.height).fill(-Infinity);
+  const ratio=canvas.width/width;
+  function triangle(a,b,c,color){
+    const x0=a[0]*ratio,y0=a[1]*ratio;
+    const x1=b[0]*ratio,y1=b[1]*ratio;
+    const x2=c[0]*ratio,y2=c[1]*ratio;
+    const area=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2);
+    if(Math.abs(area)<1e-8)return;
+    const right=Math.min(canvas.width-1,Math.ceil(Math.max(x0,x1,x2)));
+    const bottom=Math.min(canvas.height-1,Math.ceil(Math.max(y0,y1,y2)));
+    const left=Math.max(0,Math.floor(Math.min(x0,x1,x2)));
+    for(let y=Math.max(0,Math.floor(Math.min(y0,y1,y2)));y<=bottom;y++){
+      for(let x=left;x<=right;x++){
+        const u=((y1-y2)*(x-x2)+(x2-x1)*(y-y2))/area;
+        const v=((y2-y0)*(x-x2)+(x0-x2)*(y-y2))/area;
+        if(u<0||v<0||u+v>1)continue;
+        const z=u*a[2]+v*b[2]+(1-u-v)*c[2];
+        const k=y*canvas.width+x;
+        if(depth[k]>=z)continue;
+        depth[k]=z;
+        const i=k*4;
+        pixels.data[i]=color[0];pixels.data[i+1]=color[1];pixels.data[i+2]=color[2];pixels.data[i+3]=255;
+      }
+    }
+  }
+  for(const part of parts){
+    if(mode==="pieza"&&part!==selected)continue;
+    if(mode==="Registro"&&part.kind!=="Registro")continue;
+    if(mode==="internos"&&["Cuerpo","Cabezal"].includes(part.kind))continue;
+    const projected=part.vertices.map(project);
+    const rgb=part.rgb;
+    for(const [i,j,k] of part.faces){
+      const a=projected[i],b=projected[j],c=projected[k];
+      const ux=(b[0]-a[0])/scale,uy=(a[1]-b[1])/scale,uz=b[2]-a[2];
+      const vx=(c[0]-a[0])/scale,vy=(a[1]-c[1])/scale,vz=c[2]-a[2];
+      const nz=ux*vy-uy*vx;
+      if(nz<=0)continue;
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz;
+      const light=.47+.65*Math.max(0,(-.36*nx+.72*ny+.58*nz)/Math.hypot(nx,ny,nz));
+      triangle(a,b,c,rgb.map(n=>n*light));
+    }
+  }
+  ctx.putImageData(pixels,0,0);
+  targets=[];ctx.font="bold 12px system-ui";ctx.textAlign="center";
+  if(el("labels").checked){
+    if(selected)label(selected.tag,selected.center,selected.color,65,-45);
+    else{
+      const group=parts.filter(p=>mode==="internos"?p.kind==="Internos":!["Internos","Cuerpo","Cabezal","Tubo"].includes(p.kind));
+      for(const [index,part] of group.slice(0,8).entries()){
+        label(part.tag,part.center,part.color,25,index%2?38:-38);
+      }
+    }
+  }
+  const unit=[1,2,5,10,20,50,100,200,500,1000,2000,5000].filter(n=>n*scale<width*.17).pop();
+  if(unit){ctx.fillStyle="#c4dce9";ctx.fillRect(18,height-17,unit*scale,2);ctx.textAlign="left";ctx.fillText(unit+" mm",18,height-25)}
+}
+function zoom(factor,x=width/2,y=height/2){
+  if(scale*factor>35||scale*factor<.003)return;
+  panX+=(1-factor)*(x-width/2-panX);panY+=(1-factor)*(y-height/2-panY);
+  scale*=factor;requestDraw();
+}
+el("reset").onclick=()=>fit();
+el("front").onclick=()=>fit("",0,0);
+el("top").onclick=()=>fit("",0,Math.PI/2);
+el("plus").onclick=()=>zoom(1.6);
+el("minus").onclick=()=>zoom(1/1.6);
+el("labels").onchange=requestDraw;
+el("inside").onclick=()=>{
+  fit("",-.33,.28);mode="internos";
+  el("detail").textContent="Carcasa oculta · Revisión de internos";
+};
+pick.onchange=()=>fit(pick.value);
+canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.offsetX,e.offsetY)};
+let drag;
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);
+  drag={x:e.offsetX,y:e.offsetY,pan:e.shiftKey||e.button===1,moved:0};
+};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y;
+  drag.x=e.offsetX;drag.y=e.offsetY;drag.moved+=Math.hypot(dx,dy);
+  if(drag.pan){panX+=dx;panY+=dy}
+  else{yaw+=dx*.008;pitch=Math.max(-1.571,Math.min(1.571,pitch+dy*.008))}
+  requestDraw();
+};
+canvas.onpointerup=e=>{
+  if(drag&&drag.moved<5){
+    const hit=targets.find(t=>Math.abs(e.offsetX-t.x)<t.w/2&&Math.abs(e.offsetY-t.y)<13);
+    if(hit)fit(hit.tag);
+  }
+  drag=null;
+};
+canvas.onpointercancel=()=>drag=null;
+function resize(){
+  const ratio=Math.min(1.5,devicePixelRatio||1);
+  width=canvas.clientWidth;height=canvas.clientHeight;
+  canvas.width=width*ratio;canvas.height=height*ratio;
+  ctx.setTransform(ratio,0,0,ratio,0,0);fit(pick.value);
+}
+window.onresize=resize;resize();
+</script></html>
