@@ -17,11 +17,11 @@ canvas{position:absolute;width:100%;height:100%;cursor:grab;touch-action:none}ca
 <nav><button id="reset">Conjunto</button><button id="front">Frente</button><button id="top">Planta</button>
 <button id="inside">Internos</button><button id="minus" aria-label="Alejar">−</button><button id="plus" aria-label="Acercar">+</button>
 <select aria-label="Enfocar pieza" id="pick"><option value="">Enfocar una pieza…</option></select>
-<label><input type="checkbox" id="labels" checked> Etiquetas</label></nav>
+<label><input type="checkbox" id="labels"> Etiquetas</label></nav>
 <main><canvas></canvas></main><div id="detail"></div>
 <footer>Arrastra para girar · Mayús + arrastre para desplazar · Rueda para acercar · Pulsa una etiqueta para ver el detalle.
 <a href="model.step" download>STEP</a><a href="parts.csv" download>Piezas</a>
-<span id="status"></span></footer>
+<details><summary>Fuente y supuestos</summary><span id="status"></span></details></footer>
 <script>
 const parts=__MESH__;
 const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
@@ -36,6 +36,10 @@ const bounds = [0,1,2].map(i=>{
 });
 el("inside").hidden=!parts.some(p=>p.kind==="Internos");
 el("status").textContent=__STATUS__;
+el("labels").checked=parts.length<=24;
+for(const group of new Set(parts.map(p=>p.group).filter(Boolean))){
+  pick.add(new Option(group+" / conjunto","@"+group));
+}
 for(const part of parts){
   pick.add(new Option(part.tag+" · "+part.kind,part.tag));
   part.rgb=part.color.match(/\w\w/g).map(hex=>parseInt(hex,16));
@@ -43,7 +47,7 @@ for(const part of parts){
   part.center=axes.map(a=>(a.reduce((m,x)=>Math.min(m,x),Infinity)+a.reduce((m,x)=>Math.max(m,x),-Infinity))/2);
   part.size=Math.max(...axes.map(a=>a.reduce((m,x)=>Math.max(m,x),-Infinity)-a.reduce((m,x)=>Math.min(m,x),Infinity)));
 }
-let mode;
+let mode,groupId;
 let yaw,pitch,center,scale,panX,panY,width,height,selected,targets=[],frame;
 function project([x,y,z]){
   x-=center[0];y-=center[1];z-=center[2];
@@ -52,17 +56,24 @@ function project([x,y,z]){
   return [width/2+panX+scale*across,height/2+panY+scale*(near*Math.sin(pitch)-z*Math.cos(pitch)),near*Math.cos(pitch)+z*Math.sin(pitch)];
 }
 function fit(tag="",angle=.44,elevation=.27){
+  groupId=tag.startsWith("@")?tag.slice(1):null;
   selected=parts.find(p=>p.tag===tag);
   pick.value=tag;
   mode=selected?(selected.kind==="Registro"?"Registro":"pieza"):"general";
   yaw=angle;pitch=elevation;panX=panY=0;
+  const visible=groupId?parts.filter(p=>p.group===groupId):selected?[selected]:parts;
   center=selected?selected.center:bounds;
+  if(groupId)center=[0,1,2].map(i=>{
+    let lo=Infinity,hi=-Infinity;
+    for(const p of visible)for(const v of p.vertices){lo=Math.min(lo,v[i]);hi=Math.max(hi,v[i])}
+    return (lo+hi)/2;
+  });
   scale=1;
-  const points=(selected?[selected]:parts).flatMap(p=>p.vertices.map(project));
+  const points=visible.flatMap(p=>p.vertices.map(project));
   const dx=points.reduce((m,v)=>Math.max(m,Math.abs(v[0]-width/2)),1);
   const dy=points.reduce((m,v)=>Math.max(m,Math.abs(v[1]-height/2)),1);
   scale=Math.min(width*.41/dx,height*.39/dy,width/170,height/170);
-  el("detail").textContent=selected?selected.tag+" · "+selected.kind+"　/　"+selected.note:parts.length+" componentes · "+el("status").textContent;
+  el("detail").textContent=selected?selected.tag+" · "+selected.kind+"　/　"+selected.note:(groupId||"Modelo")+" / "+visible.length+" componentes";
   requestDraw();
 }
 function requestDraw(){
@@ -108,6 +119,7 @@ function draw(){
     }
   }
   for(const part of parts){
+    if(groupId&&part.group!==groupId)continue;
     if(mode==="pieza"&&part!==selected)continue;
     if(mode==="Registro"&&part.kind!=="Registro")continue;
     if(mode==="internos"&&["Cuerpo","Cabezal"].includes(part.kind))continue;
@@ -129,7 +141,7 @@ function draw(){
   if(el("labels").checked){
     if(selected)label(selected.tag,selected.center,selected.color,65,-45);
     else{
-      const group=parts.filter(p=>mode==="internos"?p.kind==="Internos":!["Internos","Cuerpo","Cabezal","Tubo"].includes(p.kind));
+      const group=groupId?parts.filter(p=>p.group===groupId&&!["nut","stud","washer"].includes(p.kind)):parts.filter(p=>mode==="internos"?p.kind==="Internos":!["Internos","Cuerpo","Cabezal","Tubo"].includes(p.kind));
       for(const [index,part] of group.slice(0,8).entries()){
         label(part.tag,part.center,part.color,25,index%2?38:-38);
       }
@@ -144,8 +156,8 @@ function zoom(factor,x=width/2,y=height/2){
   scale*=factor;requestDraw();
 }
 el("reset").onclick=()=>fit();
-el("front").onclick=()=>fit("",0,0);
-el("top").onclick=()=>fit("",0,Math.PI/2);
+el("front").onclick=()=>fit(pick.value,0,0);
+el("top").onclick=()=>fit(pick.value,0,Math.PI/2);
 el("plus").onclick=()=>zoom(1.6);
 el("minus").onclick=()=>zoom(1/1.6);
 el("labels").onchange=requestDraw;

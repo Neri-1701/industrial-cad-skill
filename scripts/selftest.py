@@ -2,6 +2,7 @@
 
     python scripts/selftest.py
 """
+import csv
 import itertools
 import json
 import sys
@@ -13,7 +14,7 @@ import cadquery as cq
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from build import build, validate  # noqa: E402
-from components import V, X, Y, Z, faces, fitting  # noqa: E402
+from components import V, X, Y, Z, bolt_offsets, bolt_pattern, faces, fitting  # noqa: E402
 
 AXES = [X, -X, Y, -Y, Z, -Z]
 FAR = V(-12345.6, 9876.5, 4321.0)  # Far from the origin, where OCCT booleans are touchy.
@@ -85,15 +86,55 @@ def sweep():
     return count
 
 
+def check_drilling():
+    spec = {"kind": "flange", "half": 70, "flange_od": 190, "flange_thickness": 20}
+    for fields in ({}, {"holes": {"count": 4, "circle": 148, "hole": 14, "clocking": 15}}):
+        for blind in (False, True):
+            for axis in (X, -Y, Z):
+                config = dict(spec, blind=blind, **fields)
+                solid = fitting(V(), [(axis, 45, 40)], config)
+                offsets = list(bolt_offsets(bolt_pattern(config, 56.25, 95), axis, 56.25, 95))
+                assert len(offsets) == fields.get("holes", {}).get("count", 8)
+                assert solid.isValid() and len(solid.Solids()) == 1
+                for offset in offsets:
+                    for depth in (.01, 10, 19.99):
+                        assert not solid.isInside(offset+axis*depth)
+                assert solid.isInside(axis*10) == blind
+
+
+def check_supports(folder, report):
+    from supports import support
+    with (folder/"parts.csv").open(encoding="utf-8-sig") as stream:
+        rows = {r["tag"]: r for r in csv.DictReader(stream)}
+    assert len(report["step"]) == 65
+    assert [float(rows[k]["length_mm"]) for k in ("P1", "P2", "P3")] == [407, 135.5, 528.5]
+    assert float(rows["S2-U"]["y"]) == 1331.5
+    assert {k for k in rows if rows[k]["family"] == "gasket"} == {"V-G1", "V-G2", "J-G1"}
+    assert sum(r["family"] == "stud" for r in rows.values()) == 12
+    assert sum(r["family"] == "nut" and "-J" in r["tag"] for r in rows.values()) == 24
+    data = json.loads((folder/"input.json").read_text())
+    spec = data["support_library"]["short"]
+    for station, up in [(10, Z), (395, Z), (190, Y)]:
+        try:
+            support({"tag": "S", "station": station, "up": up.toTuple()},
+                    spec, V(), Y, 45, 407, None)
+        except ValueError:
+            continue
+        raise AssertionError("Invalid support accepted")
+
+
 def examples():
     for path in sorted((HERE.parent/"examples").glob("*.json")):
         with tempfile.TemporaryDirectory() as tmp:
             report = build(json.loads(path.read_text(encoding="utf-8")), Path(tmp))
+            if path.name == "piping-supports.json":
+                check_supports(Path(tmp), report)
         if report["clashes"]:
             raise AssertionError(f"{path.name}: unexpected clashes {report['clashes']}")
         print(f"ok  {path.name}: {len(report['step'])} sólidos")
 
 
 if __name__ == "__main__":
+    check_drilling()
     examples()
     print(f"ok  barrido de orientaciones: {sweep()} accesorios con viaje redondo STEP")
